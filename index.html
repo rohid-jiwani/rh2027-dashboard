@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RH2027 trading desk</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{color-scheme:light;--bg:#f6f6f4;--surface-1:#ffffff;--line:#e4e4e0;--text-primary:#191919;--text-secondary:#666666;
+--series-1:#257de0;--good:#0aac23;--warning:#fbb315;--serious:#f18a59;--critical:#dc3c3d;--chip:#efefec}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111111;--surface-1:#191919;--line:#2c2c2c;--text-primary:#efefef;
+--text-secondary:#9c9c9c;--series-1:#338ced;--chip:#242424}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text-primary);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+header{padding:18px 24px 8px;display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+h1{font-size:20px;margin:0 12px 0 0}h2{font-size:15px;margin:18px 0 8px}h3{font-size:13px;margin:0 0 6px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.pill{display:inline-flex;align-items:center;gap:6px;background:var(--chip);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--text-secondary)}
+.pill b{color:var(--text-primary);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+nav{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:0;background:var(--bg);z-index:5}
+nav button{border:0;background:none;color:var(--text-secondary);padding:10px 12px;font:inherit;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+nav button.on{color:var(--text-primary);border-bottom-color:var(--series-1);font-weight:600}
+main{padding:16px 24px 40px;max-width:1280px}
+.grid{display:grid;gap:12px}.g6{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.card{background:var(--surface-1);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi .v{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}.kpi .l{font-size:12px;color:var(--text-secondary)}
+.kpi .s{font-size:12px;color:var(--text-secondary);margin-top:2px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--text-secondary);font-weight:600}td.n,th.n{text-align:right}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--chip)}
+.muted{color:var(--text-secondary)}.small{font-size:12px}
+.status{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.banner{border-radius:10px;padding:10px 14px;margin:0 24px 8px;border:1px solid var(--critical);color:var(--text-primary)}
+.chart{position:relative}.chart svg{display:block;width:100%;height:auto}
+.tip{position:absolute;pointer-events:none;background:var(--surface-1);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;display:none;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.note{padding:6px 0;border-bottom:1px solid var(--line)}.note:last-child{border:0}
+code{background:var(--chip);padding:1px 5px;border-radius:4px;font-size:12px}
+#login{max-width:340px;margin:12vh auto;padding:24px}#login input{width:100%;padding:9px 10px;margin:6px 0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-1);color:var(--text-primary);font:inherit}
+#login button{width:100%;padding:10px;border:0;border-radius:8px;background:var(--series-1);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.err{color:var(--critical);font-size:13px;min-height:18px}
+.rules{white-space:pre-wrap}
+</style></head><body>
+<div id="login" class="card" style="display:none">
+  <h1>RH2027 trading desk</h1><p class="muted small">Private dashboard. Data is encrypted; it decrypts only in your browser.</p>
+  <label class="small muted">Username</label><input id="u" autocomplete="username">
+  <label class="small muted">Password</label><input id="p" type="password" autocomplete="current-password">
+  <div class="err" id="err"></div><button id="go">Open dashboard</button>
+  <p class="small muted"><label><input type="checkbox" id="remember" style="width:auto;margin:0 6px 0 0">Remember on this device</label></p>
+</div>
+<div id="app" style="display:none"></div>
+<script id="payload" type="application/json">null</script>
+<script>
+"use strict";
+const DATA_URL = "https://raw.githubusercontent.com/rohid-jiwani/rh2027-dashboard/data/data.enc.json";
+const STRAT_ORDER = ["q1","q2","q3","m1","m2","m3","m5","b1","o1","l1","c1"];
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const money = v => v == null ? "–" : (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct = v => v == null ? "–" : (v*100).toFixed(0) + "%";
+const hex2b = h => new Uint8Array(h.match(/../g).map(x => parseInt(x,16)));
+// ---------- ChaCha20 (RFC 8439) + PBKDF2/HMAC via WebCrypto ----------
+function chacha20(key, nonce, data){
+  const k = new Uint32Array(key.buffer.slice(key.byteOffset, key.byteOffset+32)), n = new Uint32Array(nonce.buffer.slice(nonce.byteOffset, nonce.byteOffset+12));
+  const out = new Uint8Array(data.length), st = new Uint32Array(16), x = new Uint32Array(16), ks = new Uint8Array(x.buffer);
+  const R = (v,c) => (v<<c)|(v>>>(32-c));
+  const Q = (a,b,c,d) => {x[a]+=x[b];x[d]=R(x[d]^x[a],16);x[c]+=x[d];x[b]=R(x[b]^x[c],12);x[a]+=x[b];x[d]=R(x[d]^x[a],8);x[c]+=x[d];x[b]=R(x[b]^x[c],7);};
+  for (let off=0, ctr=1; off<data.length; off+=64, ctr++){
+    st.set([0x61707865,0x3320646e,0x79622d32,0x6b206574]); st.set(k,4); st[12]=ctr; st.set(n,13); x.set(st);
+    for (let i=0;i<10;i++){Q(0,4,8,12);Q(1,5,9,13);Q(2,6,10,14);Q(3,7,11,15);Q(0,5,10,15);Q(1,6,11,12);Q(2,7,8,13);Q(3,4,9,14);}
+    for (let i=0;i<16;i++) x[i]+=st[i];
+    for (let i=0;i<64 && off+i<data.length;i++) out[off+i]=data[off+i]^ks[i];
+  }
+  return out;
+}
+async function deriveKeys(user, pass, saltHex, iter){
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(user+":"+pass), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2", hash:"SHA-256", salt:hex2b(saltHex), iterations:iter}, base, 512));
+  return {enc: bits.slice(0,32), mac: bits.slice(32)};
+}
+async function openBox(box, keys){
+  const nonce = hex2b(box.nonce), ct = hex2b(box.ct), msg = new Uint8Array(nonce.length+ct.length); msg.set(nonce); msg.set(ct, nonce.length);
+  const mk = await crypto.subtle.importKey("raw", keys.mac, {name:"HMAC", hash:"SHA-256"}, false, ["verify"]);
+  if (!await crypto.subtle.verify("HMAC", mk, hex2b(box.tag), msg)) throw new Error("wrong username or password");
+  return JSON.parse(new TextDecoder().decode(chacha20(keys.enc, nonce, ct)));
+}
+// ---------- charts ----------
+function lineChart(points, opts){ // points: [[label, value]] ; single series, no legend
+  opts = opts || {}; const W=640,H=opts.h||200,L=56,Rr=12,T=12,B=26;
+  if (!points || points.length < 2) return '<p class="muted small">Not enough closed trades to chart yet.</p>';
+  const vs = points.map(p=>p[1]); let lo=Math.min(0,...vs), hi=Math.max(0,...vs); if (hi===lo){hi+=1;lo-=1}
+  const pad=(hi-lo)*0.08; lo-=pad; hi+=pad;
+  const X=i=>L+(W-L-Rr)*i/(points.length-1), Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+  const ticks=[lo+ (hi-lo)*0.1, (lo+hi)/2, hi-(hi-lo)*0.1];
+  let g = ticks.map(t=>`<line x1="${L}" x2="${W-Rr}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(t)+4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${money(t).replace(".00","")}</text>`).join("");
+  g += `<line x1="${L}" x2="${W-Rr}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--text-secondary)" stroke-dasharray="3 3"/>`;
+  g += `<text x="${L}" y="${H-6}" font-size="11" fill="var(--text-secondary)">${esc(points[0][0])}</text><text x="${W-Rr}" y="${H-6}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${esc(points[points.length-1][0])}</text>`;
+  const path = points.map((p,i)=>(i?"L":"M")+X(i).toFixed(1)+","+Y(p[1]).toFixed(1)).join(" ");
+  const id = "c"+Math.random().toString(36).slice(2);
+  const last = points[points.length-1];
+  return `<div class="chart" id="${id}" data-pts='${esc(JSON.stringify(points))}' data-l="${L}" data-r="${Rr}" data-w="${W}">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label||"cumulative P&L")}">${g}
+    <path d="${path}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${X(points.length-1)}" cy="${Y(last[1])}" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>
+    <line class="xh" x1="0" x2="0" y1="${T}" y2="${H-B}" stroke="var(--text-secondary)" stroke-width="1" style="display:none"/>
+    <rect x="${L}" y="${T}" width="${W-L-Rr}" height="${H-T-B}" fill="transparent"/></svg><div class="tip"></div></div>`;
+}
+function wireCharts(){
+  document.querySelectorAll(".chart").forEach(el=>{
+    const pts = JSON.parse(el.dataset.pts), svg = el.querySelector("svg"), tip = el.querySelector(".tip"), xh = el.querySelector(".xh");
+    const L=+el.dataset.l, Rr=+el.dataset.r, W=+el.dataset.w;
+    svg.addEventListener("mousemove", ev=>{
+      const r = svg.getBoundingClientRect(), x = (ev.clientX-r.left)*W/r.width;
+      const i = Math.max(0, Math.min(pts.length-1, Math.round((x-L)/(W-L-Rr)*(pts.length-1))));
+      const px = L+(W-L-Rr)*i/(pts.length-1);
+      xh.setAttribute("x1",px); xh.setAttribute("x2",px); xh.style.display="";
+      tip.style.display="block"; tip.innerHTML = `<b>${esc(pts[i][0])}</b><br>${money(pts[i][1])}${pts[i][2]?"<br><span class=muted>"+esc(pts[i][2])+"</span>":""}`;
+      tip.style.left = Math.min(r.width-160, px*r.width/W+10)+"px"; tip.style.top = "8px";
+    });
+    svg.addEventListener("mouseleave", ()=>{tip.style.display="none"; xh.style.display="none";});
+  });
+}
+// ---------- views ----------
+const STAT = {good:["var(--good)","●"], warning:["var(--warning)","▲"], serious:["var(--serious)","◆"], critical:["var(--critical)","✕"], idle:["var(--text-secondary)","○"]};
+const status = (kind, label) => `<span class="status"><span style="color:${STAT[kind][0]}">${STAT[kind][1]}</span>${esc(label)}</span>`;
+function kpi(l, v, s){return `<div class="card kpi"><div class="l">${esc(l)}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:""}</div>`}
+function contextCard(d){
+  const cx = d.context || []; if (!cx.length) return "";
+  const f = (v,dp=2)=> v==null?"–":Number(v).toFixed(dp);
+  const sg = v => v==null?"–":(v>0?"+":"")+Number(v).toFixed(2)+"%";
+  const one = c => !c.ok ? `<div class="card"><h3>${esc(c.label)}</h3><p class="muted small">${esc(c.why||"no data")}</p></div>` :
+    `<div class="card"><h3>${esc(c.label)} <span class="muted small" style="font-weight:400;text-transform:none;letter-spacing:0">${f(c.price)}${c.price_time?" · "+esc(c.price_time):""}</span></h3>
+     <p style="margin:4px 0 8px">${esc(c.read)}</p>
+     <table><tr><th>Daily line</th><th class="n">Level</th><th class="n">Price vs line</th><th>Slope (5 days)</th></tr>
+     ${c.rows.map(r=>r.value==null?`<tr><td>${esc(r.name)}</td><td colspan="3" class="muted small">${esc(r.note||"")}</td></tr>`:
+       `<tr><td>${esc(r.name)}</td><td class="n">${f(r.value)}</td><td class="n">${status(r.side==="above"?(c.label==="VIX"?"warning":"good"):(c.label==="VIX"?"good":"critical"), r.side+" "+sg(r.dist_pct))}</td><td>${esc(r.slope)} <span class="muted small">${sg(r.slope_pct_5d)}</span></td></tr>`).join("")}</table>
+     <p class="small muted">Stack (high to low): ${esc(c.stack)} · price ${esc(c.position)}${c.cross_8_21?` · last 8/21 cross ${esc(c.cross_8_21.dir)} on ${esc(c.cross_8_21.date)} (${c.cross_8_21.bars_ago}d ago)`:""}${c.cross_200?` · last 200 MA cross ${c.cross_200.dir==="up"?"above":"below"} on ${esc(c.cross_200.date)} (${c.cross_200.bars_ago}d ago)`:""} · last close ${f(c.last_close)} (${esc(c.last_close_date)}) · ${c.bars} daily bars, ${esc(c.source||"–")}</p></div>`;
+  const eo = d.es_overnight; const eoLine = eo ? `<p class="small" style="margin:0 0 8px">${status(eo.urgent?"critical":eo.wide?"warning":"good", "Overnight /ES range (6 PM–9 AM ET) "+Number(eo.range_pct).toFixed(2)+"% of prior close: "+(eo.urgent?"very wide day likely, half size":eo.wide?"wide day likely, entries at half size":"normal range expected"))} <span class="muted">· predicts how big the day's range is, not its direction</span></p>` : "";
+  return `<div style="margin-top:12px"><h3 class="muted small" style="margin:0 0 6px">Daily-chart context (8 EMA, 21 EMA, 200 MA, 250 EMA)</h3>${eoLine}<div class="grid g2">${cx.map(one).join("")}</div></div>`;
+}
+function overview(d){
+  const m = d.meta, t = d.totals;
+  const rows = STRAT_ORDER.filter(k=>d.strategies[k]).map(k=>{const s=d.strategies[k], st=s.stats;
+    return `<tr class="click" data-tab="${k}"><td><b>${k.toUpperCase()}</b> ${esc(s.name)}</td><td>${status(s.status_kind, s.status)}</td>
+    <td class="n">${s.signals}${s.signals_needed?" / "+s.signals_needed:""}</td><td class="n">${st.trades}</td><td class="n">${pct(st.win_rate)}</td>
+    <td class="n">${money(st.pnl)}</td><td class="n">${s.open.length}</td><td class="small muted">${esc((s.notes[0]||{}).text||"")}</td></tr>`}).join("");
+  const mk = d.market || {}, mrow = (a,b)=>`<tr><td>${a}</td><td class="n">${b}</td></tr>`;
+  return `<div class="grid g6">
+    ${kpi("Simulated equity", money(m.equity_sim), "broker " + money(m.equity_broker))}
+    ${kpi("Shadow P&L", money(t.pnl), t.pnl_today!=null? "today "+money(t.pnl_today):"")}
+    ${kpi("Closed trades", t.trades, t.wins+" won")}
+    ${kpi("Win rate", pct(t.win_rate), "avg win "+money(t.avg_win)+" / loss "+money(t.avg_loss))}
+    ${kpi("Open positions", t.open, "")}
+    ${kpi("Level alerts today", d.alerts_today||0, (d.alerts||[]).length? "latest "+esc(d.alerts[0].at):"monitor every 5 min")}
+  </div>
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card"><h3>Cumulative P&L (all strategies, simulated)</h3>${lineChart(d.curve,{label:"cumulative P&L, all strategies"})}</div>
+    <div class="card"><h3>Market now (last run)</h3><table>${mrow("SPY", mk.spy||"–")}${mrow("QQQ", mk.qqq||"–")}${mrow("VIX", mk.vix||"–")}${mrow("IBIT (BTC)", mk.ibit||"–")}${mrow("S&P 500 off its high", mk.spx_off||"–")}</table>
+      <p class="small muted">From the ${esc(mk.run||"–")} run at ${esc(mk.at||"–")}.</p></div>
+  </div>
+  ${contextCard(d)}
+  <div class="card" style="margin-top:12px"><h3>Strategies</h3><table><tr><th>Strategy</th><th>Status</th><th class="n">Signals</th><th class="n">Trades</th><th class="n">Win rate</th><th class="n">P&L</th><th class="n">Open</th><th>Latest</th></tr>${rows}</table>
+  <p class="small muted">Signals: entries taken (simulated) vs the count needed before a shadow-only strategy can trade live.</p></div>
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card"><h3>Go-live checks</h3>${(d.scorecard.checks||[]).map(c=>`<div class="note">${status(c.pass?"good":"warning", c.check)} <span class="muted small">${esc(c.value)} (need ${esc(c.need)})</span></div>`).join("")||'<p class="muted">Scorecard builds after the first trading day.</p>'}
+      <p class="small"><b>Ready for live: ${d.scorecard.ready_for_live?"yes":"not yet"}</b></p></div>
+    <div class="card"><h3>Next 7 days</h3>${d.events.slice(0,10).map(e=>`<div class="note"><b>${esc(e.when)}</b> ${esc(e.what)}</div>`).join("")||'<p class="muted">No scheduled events.</p>'}</div>
+  </div>`;
+}
+function tradeRows(list){return list.map(c=>`<tr><td>${esc(c.opened)}</td><td>${esc(c.closed||"open")}</td><td>${esc(c.symbol)}</td><td>${esc(c.what)}</td>
+  <td class="n">${esc(c.qty)}</td><td class="n">${esc(c.entry)}</td><td class="n">${esc(c.exit==null?"–":c.exit)}</td>
+  <td class="n">${c.pnl==null?"–":`<span style="color:${c.pnl>=0?"var(--good)":"var(--critical)"}">${c.pnl>=0?"▲":"▼"}</span> ${money(c.pnl)}`}</td><td class="small muted">${esc(c.reason)}</td></tr>`).join("")}
+function strategyView(d, k){
+  const s = d.strategies[k], st = s.stats;
+  return `<div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><h2 style="margin:0">${k.toUpperCase()} · ${esc(s.name)}</h2>${status(s.status_kind, s.status)}<span class="pill">${esc(s.family)}</span></div>
+  <p class="muted">${esc(s.summary)}</p>
+  <div class="grid g6">${kpi("Closed trades", st.trades, st.wins+" won · "+st.losses+" lost")}${kpi("Win rate", pct(st.win_rate), "")}${kpi("P&L (simulated)", money(st.pnl), "")}
+    ${kpi("Avg win / loss", money(st.avg_win), "loss "+money(st.avg_loss))}${kpi("Profit factor", st.profit_factor==null?"–":st.profit_factor.toFixed(2), "best "+money(st.best)+" · worst "+money(st.worst))}
+    ${kpi("Signals", s.signals + (s.signals_needed? " / "+s.signals_needed : ""), s.signals_needed? "needed before it can trade live":"")}</div>
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card"><h3>Cumulative P&L</h3>${lineChart(s.curve,{label:k+" cumulative P&L"})}</div>
+    <div class="card"><h3>Rules</h3><div class="rules small">${esc(s.rules)}</div><h3 style="margin-top:12px">Settings</h3><div class="small">${Object.entries(s.params).map(([a,b])=>`<code>${esc(a)}</code> ${esc(JSON.stringify(b))}`).join(" &nbsp; ")}</div></div>
+  </div>
+  <div class="card" style="margin-top:12px"><h3>Open positions</h3>${s.open.length?`<table><tr><th>Opened</th><th>State</th><th>Symbol</th><th>What</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">P&L</th><th>Why</th></tr>${tradeRows(s.open)}</table>`:'<p class="muted">None.</p>'}</div>
+  <div class="card" style="margin-top:12px"><h3>Trade history</h3>${s.closed.length?`<table><tr><th>Opened</th><th>Closed</th><th>Symbol</th><th>What</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">P&L</th><th>Exit reason</th></tr>${tradeRows(s.closed)}</table>`:'<p class="muted">No closed trades yet.</p>'}</div>
+  <div class="card" style="margin-top:12px"><h3>Recent decisions</h3>${s.notes.map(n=>`<div class="note"><span class="muted small">${esc(n.at)} · ${esc(n.run)}</span><br>${esc(n.text)}</div>`).join("")||'<p class="muted">Nothing logged yet.</p>'}</div>`;
+}
+function runsView(d){
+  const g = Object.entries(d.qa).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.ok} / ${v.total}</td><td>${status(v.ok===v.total?"good":"warning", v.ok===v.total?"all passed":(v.total-v.ok)+" failed")}</td></tr>`).join("");
+  const r = d.runs.map(x=>`<tr><td>${esc(x.at)}</td><td>${esc(x.run)}</td><td>${status(x.kind, x.result)}</td><td class="n">${x.orders}</td><td class="n">${x.secs==null?"–":x.secs+"s"}</td><td class="small muted">${esc(x.fail)}</td></tr>`).join("");
+  const w = d.watcher || {}, bk = w.budget==="ok"?"good":w.budget==="soft"?"warning":"critical";
+  const wcard = `<div class="card" style="margin-bottom:12px"><h3>Position watcher and usage budget</h3>
+    <div class="grid g6">${kpi("Watch cadence", w.interval_min? "every "+w.interval_min+" min":"idle", w.interval_min?"something you hold can trade now":"nothing tradable to watch")}
+    ${kpi("Checks today", w.checks_today||0, (w.triggers_today||0)+" triggered an exit")}${kpi("Avg check time", w.avg_seconds==null?"–":w.avg_seconds+"s", "last "+esc(w.last||"–")+" · "+esc(w.last_result||""))}
+    ${kpi("Claude runs (hour)", w.runs_hour||0, "soft cap "+((w.caps||{}).max_agent_runs_per_hour||"–"))}${kpi("Claude runs (24h)", w.runs_day||0, "soft cap "+((w.caps||{}).max_agent_runs_per_day||"–"))}
+    ${kpi("Est. cost (24h)", money(w.est_cost_day), "cap "+money((w.caps||{}).max_est_cost_usd_per_day))}</div>
+    <p class="small">${status(bk, "budget "+(w.budget||"?"))} ${w.rate_limited_day?" · "+status("warning", w.rate_limited_day+" Robinhood rate-limit errors in 24h"):""}
+    ${w.backoff_until && w.backoff_until*1000>Date.now()? " · "+status("warning","watcher backing off until "+new Date(w.backoff_until*1000).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true,timeZone:"America/New_York"})):""}</p></div>`;
+  const h = d.health||{};
+  const hcard = `<div class="card" style="margin-bottom:12px"><h3>Health audit (hourly)</h3><p>${status(h.status==="green"?"good":h.status==="amber"?"warning":"critical", (h.status||"not run yet").toUpperCase())} <span class="small muted">${esc(h.at_12||(h.at||"").slice(5,16).replace("T"," "))}</span></p>
+    ${(h.findings||[]).map(f=>`<div class="note">${status(f.level==="red"?"critical":"warning", f.area)} ${esc(f.msg)}<br><span class="small muted">Fix: ${esc(f.fix)}</span></div>`).join("")||'<p class="muted small">No problems found.</p>'}</div>`;
+  return hcard + wcard + `<div class="card"><h3>QA gates</h3><table><tr><th>Gate</th><th class="n">Passed</th><th>State</th></tr>${g}</table>
+  <p class="small muted">A data · B plan · C orders · D executor audit (every tool call must match an approved order) · E independent verification.</p></div>
+  <div class="card" style="margin-top:12px"><h3>Runs</h3><table><tr><th>Time (ET)</th><th>Run</th><th>Result</th><th class="n">Orders</th><th class="n">Agent time</th><th>Problems</th></tr>${r}</table></div>`;
+}
+function alertsView(d){
+  const sideK = s => s==="long"?"good":s==="short"?"serious":"idle";
+  const lv = Object.entries(d.levels||{}).map(([sym,t])=>`<div class="card"><h3>${esc(sym)} · ${t.price==null?"–":t.price.toFixed(2)}</h3>
+    <table><tr><th>Level</th><th class="n">Price</th><th class="n">Distance</th></tr>${Object.entries(t.levels||{}).map(([k,v])=>{const dist=t.price?((v/t.price-1)*100):null;
+      return `<tr${Math.abs(dist)<0.15?' style="font-weight:600"':''}><td>${esc(k)}</td><td class="n">${v.toFixed(2)}</td><td class="n">${dist==null?"–":(dist>=0?"+":"")+dist.toFixed(2)+"%"}</td></tr>`}).join("")}</table>
+    <p class="small muted">EMA9 ${t.ctx&&t.ctx.ema9?t.ctx.ema9.toFixed(2):"–"} · EMA21 ${t.ctx&&t.ctx.ema21?t.ctx.ema21.toFixed(2):"–"} · session since ${esc(t.ctx&&t.ctx.session_start||"–")}</p></div>`).join("");
+  const last = d.levels_last||{};
+  return `<p class="muted small">Monitor runs every 5 minutes in every open session. Last check ${esc(last.ts_12||(last.ts||"").slice(5,16).replace("T"," "))} · ${esc(last.result||"–")} · ${esc(last.session||"")}. Bold levels are within 0.15% of price.</p>
+  <div class="grid g2">${lv||'<div class="card"><p class="muted">No level data yet.</p></div>'}</div>
+  <div class="card" style="margin-top:12px"><h3>Alerts (latest first)</h3>${(d.alerts||[]).length?`<table><tr><th>Time (ET)</th><th>Symbol</th><th>Signal</th><th>Level</th><th>Confluence</th><th class="n">Price</th><th>Session</th></tr>
+    ${d.alerts.map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.symbol)}</td><td>${status(sideK(a.side), (a.type||"").replace(/_/g," "))}</td><td>${esc(a.level)}</td>
+    <td>${(a.confluence||[]).length>=2?"<b>"+esc((a.confluence||[]).join(", "))+"</b>":esc((a.confluence||[]).join(", "))}</td><td class="n">${a.price==null?"–":(+a.price).toFixed(2)}</td><td class="small muted">${esc(a.session)}</td></tr>`).join("")}</table>`
+    :'<p class="muted">No alerts yet.</p>'}</div>`;
+}
+function eventsView(d){return `<div class="card"><h3>Upcoming (14 days)</h3>${d.events.map(e=>`<div class="note"><b>${esc(e.when)}</b> · ${esc(e.what)}</div>`).join("")||"<p class=muted>None.</p>"}</div>
+  <div class="card" style="margin-top:12px"><h3>Event rules</h3><div class="rules small">${esc(d.event_rules)}</div></div>`}
+function journalView(d){return `<div class="card"><h3>Journal (latest first)</h3><table><tr><th>Time</th><th>Mode</th><th>Strategy</th><th>Action</th><th>Symbol</th><th>Result</th><th>Reason</th></tr>
+  ${d.journal.map(j=>`<tr><td class="small">${esc(j.timestamp)}</td><td>${esc(j.mode)}</td><td>${esc(j.strategy)}</td><td class="small">${esc(j.action)}</td><td>${esc(j.symbol)}</td><td class="small">${esc(j.result)}</td><td class="small muted">${esc(j.reason)}</td></tr>`).join("")}</table></div>`}
+function render(d){
+  const m = d.meta, hbk = m.heartbeat_age_min==null?"critical":m.heartbeat_age_min<3?"good":m.heartbeat_age_min<15?"warning":"critical";
+  const tabs = [["overview","Overview"]].concat(STRAT_ORDER.filter(k=>d.strategies[k]).map(k=>[k,k.toUpperCase()])).concat([["alerts","Alerts & levels"],["runs","Runs & QA"],["events","Events"],["journal","Journal"]]);
+  let cur = (location.hash||"#overview").slice(1); if (!tabs.find(t=>t[0]===cur)) cur="overview";
+  const body = cur==="overview"?overview(d):cur==="alerts"?alertsView(d):cur==="runs"?runsView(d):cur==="events"?eventsView(d):cur==="journal"?journalView(d):strategyView(d,cur);
+  $("#app").innerHTML = `<header><h1>RH2027 trading desk</h1>
+    <span class="pill">mode <b>${esc(m.mode)}</b></span><span class="pill">account <b>${esc(m.account)}</b></span>
+    <span class="pill">${status(hbk, "heartbeat "+(m.heartbeat_age_min==null?"unknown":m.heartbeat_age_min+" min ago"))}</span>
+    <span class="pill">session <b>${esc(m.session)}</b></span>
+    <span class="pill">watcher <b>${d.watcher && d.watcher.interval_min ? "every "+d.watcher.interval_min+" min" : "idle"}</b></span><span class="pill">approvals <b>${esc(m.approvals)}</b></span>
+    <span class="pill">${status((d.health||{}).status==="green"?"good":(d.health||{}).status==="amber"?"warning":(d.health||{}).status==="red"?"critical":"idle", "health "+((d.health||{}).status||"?"))}</span>
+    <span class="pill">updated <b>${esc(m.generated)}</b></span><span class="pill">v${esc(m.version)}</span></header>
+    ${m.halt?`<div class="banner">${status("critical","HALTED")} ${esc(m.halt)}</div>`:""}
+    <nav>${tabs.map(t=>`<button data-tab="${t[0]}" class="${t[0]===cur?"on":""}">${esc(t[1])}</button>`).join("")}</nav><main>${body}</main>`;
+  document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{location.hash=b.dataset.tab; render(d); window.scrollTo(0,0);}));
+  wireCharts();
+}
+// ---------- boot ----------
+let KEYS = null, LAST = null;
+async function loadBox(){
+  const r = await fetch(DATA_URL + "?t=" + Date.now(), {cache:"no-store"}); if (!r.ok) throw new Error("data not published yet ("+r.status+")"); return r.json();
+}
+async function refresh(){
+  try { const box = await loadBox(); LAST = await openBox(box, KEYS); render(LAST); }
+  catch(e){ if (!LAST) { $("#err").textContent = e.message; $("#app").style.display="none"; $("#login").style.display="block"; } }
+}
+async function login(user, pass, remember){
+  $("#err").textContent = "Checking…";
+  try { const box = await loadBox(); KEYS = await deriveKeys(user, pass, box.salt, box.iter); LAST = await openBox(box, KEYS);
+    if (remember) localStorage.setItem("rh27k", JSON.stringify({e:[...KEYS.enc], m:[...KEYS.mac]})); else localStorage.removeItem("rh27k");
+    $("#login").style.display="none"; $("#app").style.display="block"; render(LAST); setInterval(refresh, 60000);
+  } catch(e){ KEYS = null; $("#err").textContent = e.message; }
+}
+window.addEventListener("hashchange", ()=>LAST && render(LAST));
+(function(){
+  const p = JSON.parse($("#payload").textContent || "null");
+  if (p && p.plain){ LAST = p.plain; $("#app").style.display="block"; render(p.plain); setTimeout(()=>location.reload(), 60000); return; }   // local copy on the Mac
+  $("#login").style.display="block";
+  $("#go").addEventListener("click", ()=>login($("#u").value.trim(), $("#p").value, $("#remember").checked));
+  $("#p").addEventListener("keydown", e=>{ if (e.key==="Enter") $("#go").click(); });
+  try { const k = JSON.parse(localStorage.getItem("rh27k")||"null");
+    if (k){ KEYS = {enc:new Uint8Array(k.e), mac:new Uint8Array(k.m)}; $("#login").style.display="none"; $("#app").style.display="block";
+      refresh().then(()=>{ if (!LAST){ localStorage.removeItem("rh27k"); KEYS=null; $("#app").style.display="none"; $("#login").style.display="block"; } }); setInterval(refresh, 60000); } } catch(e){}
+})();
+</script></body></html>
